@@ -36,6 +36,7 @@ internal sealed class DimmerController : IDisposable
     private bool _disposed;
     private bool _savePending;
     private bool _magInitialized;
+    private bool _magRestartRequested;
     private int _softwareGeneration;
     private DateTime _lastWatchdogRescan = DateTime.MinValue;
 
@@ -48,6 +49,7 @@ internal sealed class DimmerController : IDisposable
 
     public event EventHandler? MonitorsChanged;
     public event EventHandler? StateChanged;
+    public event EventHandler? MagRecoveryRequested;
 
     public AppConfig Config => _config;
 
@@ -123,7 +125,9 @@ internal sealed class DimmerController : IDisposable
             }
 
             Log.Info("Rescan triggered: " + reason);
-            await RescanWithRetryAsync(4, 700).ConfigureAwait(false);
+            var checkMag = reason.Contains("device change", StringComparison.OrdinalIgnoreCase) ||
+                           reason.Contains("display change", StringComparison.OrdinalIgnoreCase);
+            await RescanWithRetryAsync(4, 700, checkMag).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -135,7 +139,7 @@ internal sealed class DimmerController : IDisposable
         }
     }
 
-    public async Task<bool> RescanWithRetryAsync(int attempts, int delayMilliseconds)
+    public async Task<bool> RescanWithRetryAsync(int attempts, int delayMilliseconds, bool checkMag = false)
     {
         for (var attempt = 0; attempt < attempts; attempt++)
         {
@@ -146,7 +150,7 @@ internal sealed class DimmerController : IDisposable
 
             try
             {
-                var anyDdc = await RescanAsync().ConfigureAwait(false);
+                var anyDdc = await RescanAsync(checkMag).ConfigureAwait(false);
                 if (anyDdc)
                 {
                     return true;
@@ -166,7 +170,7 @@ internal sealed class DimmerController : IDisposable
         return false;
     }
 
-    private async Task<bool> RescanAsync()
+    private async Task<bool> RescanAsync(bool checkMag)
     {
         await _ddcGate.WaitAsync().ConfigureAwait(false);
         try
@@ -269,6 +273,10 @@ internal sealed class DimmerController : IDisposable
             }
 
             Log.Info($"Rescan complete: {newStates.Count} display(s), DDC available on {newStates.Count(s => s.DdcAvailable)}.");
+            if (checkMag)
+            {
+                VerifyMagAfterRescan();
+            }
             MonitorsChanged?.Invoke(this, EventArgs.Empty);
             StateChanged?.Invoke(this, EventArgs.Empty);
             return anyDdc;
@@ -453,6 +461,23 @@ internal sealed class DimmerController : IDisposable
         }
     }
 
+    private void VerifyMagAfterRescan()
+    {
+        if (!_magInitialized || _config.SoftwarePercent <= 0 || _magRestartRequested)
+        {
+            return;
+        }
+
+        if (ApplyMag(_config.SoftwarePercent))
+        {
+            return;
+        }
+
+        _magRestartRequested = true;
+        Log.Warn("Software dim could not be reapplied after a display change; requesting a restart.");
+        MagRecoveryRequested?.Invoke(this, EventArgs.Empty);
+    }
+
     private bool EnsureMagInitialized()
     {
         if (_magInitialized)
@@ -529,6 +554,7 @@ internal sealed class DimmerController : IDisposable
 
             if (Native.MagSetFullscreenColorEffect(ref effect))
             {
+                _magRestartRequested = false;
                 Log.Info($"Software dim {reduction}% (scale={scale:0.00}).");
                 return true;
             }

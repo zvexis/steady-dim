@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.0.3 — 2026-12-02
+
+- Replace the MagGet health check with a direct reapply after display rescans.
+  MagGet can report a mismatch while the effect is visibly active, causing a
+  restart loop.
+- If reapplication itself fails after a display change, restart once to rebuild
+  the Magnification state.
+
+## 3.0.2 — 2026-12-02
+
+- Verify the Magnification effect after each display rescan.
+- If a display/device change invalidated the effect while software dim is active,
+  restart the app once to rebuild Mag cleanly.
+- This is event-driven only; there is still no periodic Mag watchdog.
+
 ## 3.0.1 — 2026-11-25
 
 - Do not initialize the Magnification API while software dim is 0% at logon.
