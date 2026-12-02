@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.4 — 2026-12-02
+
+- Trigger Magnification recovery only for real `WM_DISPLAYCHANGE` events.
+  Generic `WM_DEVICECHANGE` broadcasts also fire for WSL/USB/network adapters
+  and should not cause a restart.
+
 ## 3.0.3 — 2026-12-02
 
 - Replace the MagGet health check with a direct reapply after display rescans.

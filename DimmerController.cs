@@ -125,8 +125,10 @@ internal sealed class DimmerController : IDisposable
             }
 
             Log.Info("Rescan triggered: " + reason);
-            var checkMag = reason.Contains("device change", StringComparison.OrdinalIgnoreCase) ||
-                           reason.Contains("display change", StringComparison.OrdinalIgnoreCase);
+            // Only a real display change invalidates Mag. Generic device
+            // broadcasts also fire for WSL/USB/network adapters and must not
+            // cause an unnecessary restart.
+            var checkMag = reason.Contains("display change", StringComparison.OrdinalIgnoreCase);
             await RescanWithRetryAsync(4, 700, checkMag).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
